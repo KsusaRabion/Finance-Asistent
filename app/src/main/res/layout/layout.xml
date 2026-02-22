@@ -44,6 +44,15 @@
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintTop_toBottomOf="@+id/FinanceAssistent">
 
+            <Button
+                android:id="@+id/analiticButton"
+                android:layout_width="55dp"
+                android:layout_height="35dp"
+                android:text="Info"
+                android:textColor="#373C59"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintTop_toTopOf="parent" />
+
             <TextView
                 android:id="@+id/balance"
                 android:layout_width="wrap_content"
@@ -138,15 +147,6 @@
                     android:textAlignment="viewStart"
                     android:textColor="#E0DFDF" />
             </LinearLayout>
-
-            <Button
-                android:id="@+id/analiticButton"
-                android:layout_width="55dp"
-                android:layout_height="35dp"
-                android:text="Info"
-                android:textColor="#373C59"
-                app:layout_constraintEnd_toEndOf="parent"
-                app:layout_constraintTop_toTopOf="parent" />
 
         </androidx.constraintlayout.widget.ConstraintLayout>
 
