@@ -1,6 +1,10 @@
 package com.example.financeasistent
 
 import android.Manifest
+import com.example.financeasistent.data.AppDatabase
+import com.example.financeasistent.data.OperationDao
+import com.example.financeasistent.data.OperationEntity
+
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -16,8 +20,12 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
+import androidx.room.Room
+import com.google.android.material.snackbar.Snackbar
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
-import java.util.*import com.google.android.material.snackbar.Snackbar
+import java.util.*
 
 class MainActivity : AppCompatActivity() {
 
@@ -33,6 +41,8 @@ class MainActivity : AppCompatActivity() {
     private var balance = 0
     private var income = 0
     private var expense = 0
+    private lateinit var db: AppDatabase
+    private lateinit var dao: OperationDao
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -60,13 +70,32 @@ class MainActivity : AppCompatActivity() {
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
         categorySpinner.adapter = adapter
 
-        loadOperations()
-        updateTable("Все", operationsTable)
+        db = Room.databaseBuilder(
+            applicationContext,
+            AppDatabase::class.java,
+            "finance_db"
+        ).build()
+        dao = db.operationDao()
 
-        balanceText.text = "$balance"
-        incomeText.text = "$income"
-        expenseText.text = "$expense"
+        lifecycleScope.launch {
+            val savedOps = dao.getAll()
+            operations.clear()
+            operations.addAll(savedOps.map { Operation(it.date, it.category, it.amount, it.type) })
 
+            balance = 0; income = 0; expense = 0
+            for (op in operations) {
+                if (op.type == "Доход") {
+                    income += op.amount; balance += op.amount
+                } else {
+                    expense += op.amount; balance -= op.amount
+                }
+            }
+
+            updateTable("Все", operationsTable)
+            balanceText.text = "$balance"
+            incomeText.text = "$income"
+            expenseText.text = "$expense"
+        }
 
         radioIncome.setOnCheckedChangeListener { _, isChecked ->
             if (isChecked) radioExpense.isChecked = false
@@ -97,7 +126,9 @@ class MainActivity : AppCompatActivity() {
                 val operation = Operation(date, category, amount, type)
                 operations.add(operation)
 
-                saveOperations()
+                lifecycleScope.launch {
+                    dao.insert(OperationEntity(date = date, category = category, amount = amount, type = type))
+                }
 
                 balanceText.text = "$balance"
                 incomeText.text = "$income"
@@ -135,7 +166,6 @@ class MainActivity : AppCompatActivity() {
                 updateTable("Расход", operationsTable)
             }
         }
-
         analiticButton.setOnClickListener{
             val intent = Intent(this, Information::class.java)
             startActivity(intent)
@@ -148,12 +178,12 @@ class MainActivity : AppCompatActivity() {
                 ActivityCompat.requestPermissions(
                     this,
                     arrayOf(Manifest.permission.POST_NOTIFICATIONS),
-                    100 // requestCode
+                    100
                 )
             }
         }
-
     }
+
     override fun onStart() {
         super.onStart()
         Toast.makeText(this, "onStart: Активность запущена", Toast.LENGTH_SHORT).show()
@@ -168,14 +198,12 @@ class MainActivity : AppCompatActivity() {
         Log.d("Lifecycle", "onResume вызван")
 
         if (!isFirstResume) {
-            // Уведомление и Snackbar только при возврате
             showActivityNotification("Возврат", "Вы вернулись на главный экран")
             Snackbar.make(findViewById(android.R.id.content),
                 "Возврат на главный экран", Snackbar.LENGTH_SHORT).show()
         }
         isFirstResume = false
     }
-
     override fun onPause() {
         super.onPause()
         Toast.makeText(this, "onPause: Активность приостановлена", Toast.LENGTH_SHORT).show()
@@ -201,7 +229,6 @@ class MainActivity : AppCompatActivity() {
             grantResults[0] == PackageManager.PERMISSION_GRANTED) {
         }
     }
-
 
     private fun updateTable(filter: String, operationsTable: TableLayout) {
         if (operationsTable.childCount > 1) {
@@ -235,37 +262,6 @@ class MainActivity : AppCompatActivity() {
             }
         }
     }
-    private fun saveOperations() {
-        val sharedPref = getSharedPreferences("finance_data", MODE_PRIVATE)
-        val editor = sharedPref.edit()
-        val data = operations.joinToString(";") { "${it.date}|${it.category}|${it.amount}|${it.type}" }
-        editor.putString("operations_list", data)
-        editor.apply()
-    }
-    private fun loadOperations() {
-        val sharedPref = getSharedPreferences("finance_data", MODE_PRIVATE)
-        val data = sharedPref.getString("operations_list", null)
-
-        if (!data.isNullOrEmpty()) {
-            operations.clear()
-            val items = data.split(";")
-            for (item in items) {
-                val parts = item.split("|")
-                if (parts.size == 4) {
-                    val op = Operation(parts[0], parts[1], parts[2].toIntOrNull() ?: 0, parts[3])
-                    operations.add(op)
-
-                    if (op.type == "Доход") {
-                        income += op.amount
-                        balance += op.amount
-                    } else {
-                        expense += op.amount
-                        balance -= op.amount
-                    }
-                }
-            }
-        }
-    }
     private fun showBudgetWarning() {
         val channelId = "budget_channel"
         val notificationManager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
@@ -279,7 +275,6 @@ class MainActivity : AppCompatActivity() {
             notificationManager.createNotificationChannel(channel)
         }
 
-        // Intent для перехода на MainActivity
         val intent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
         }
@@ -293,13 +288,12 @@ class MainActivity : AppCompatActivity() {
             .setContentTitle("Внимание: расходы!")
             .setContentText("Баланс меньше 5. Лимит расходов приближен.")
             .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setContentIntent(pendingIntent)   // ← теперь переход на MainActivity
+            .setContentIntent(pendingIntent)
             .setAutoCancel(true)
             .build()
 
         notificationManager.notify(1, notification)
     }
-
     private fun showActivityNotification(title: String, message: String) {
         val channelId = "activity_channel"
         val notificationManager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
@@ -322,6 +316,4 @@ class MainActivity : AppCompatActivity() {
 
         notificationManager.notify((0..10000).random(), notification)
     }
-
-
 }
