@@ -4,7 +4,6 @@ import android.Manifest
 import com.example.financeasistent.data.AppDatabase
 import com.example.financeasistent.data.OperationDao
 import com.example.financeasistent.data.OperationEntity
-
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
